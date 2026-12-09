@@ -56,10 +56,11 @@ def test_consent_precedence_and_default_activation() -> None:
     assert persisted_disabled.source == "persisted"
     assert persisted_disabled.active is False
 
+    # Fork-local: with no decision and no env setting, telemetry is inactive.
     undecided = resolve_consent(None, "undecided")
     assert undecided.state == "undecided"
     assert undecided.source == "default"
-    assert undecided.active is True
+    assert undecided.active is False
 
 
 @pytest.mark.asyncio
@@ -152,7 +153,7 @@ async def test_main_lifespan_constructs_starts_and_stops_telemetry_scheduler(app
 
 
 @pytest.mark.asyncio
-async def test_scheduler_sends_startup_and_interval_snapshots_with_one_undecided_notice(
+async def test_scheduler_sends_nothing_while_undecided_with_one_opt_in_notice(
     db_setup,
     monkeypatch,
     caplog,
@@ -166,18 +167,18 @@ async def test_scheduler_sends_startup_and_interval_snapshots_with_one_undecided
     scheduler = TelemetryScheduler(sender=sender, interval_seconds=0.01)
     with caplog.at_level(logging.INFO, logger="app.modules.telemetry.scheduler"):
         await scheduler.start()
-        for _ in range(50):
-            if sender.send_snapshot.await_count >= 2:
+        # Wait for the first tick's notice, then let several more ticks run; an
+        # undecided default deployment must send nothing.
+        for _ in range(500):
+            if any("Anonymous telemetry is off" in record.getMessage() for record in caplog.records):
                 break
             await asyncio.sleep(0.01)
+        await asyncio.sleep(0.1)
         await scheduler.stop()
 
-    assert sender.send_snapshot.await_count >= 2
-    assert all(call.args[0].consent == "undecided" for call in sender.send_snapshot.await_args_list)
-    notices = [
-        record.getMessage() for record in caplog.records if "Anonymous telemetry is active" in record.getMessage()
-    ]
+    sender.send_snapshot.assert_not_awaited()
+    notices = [record.getMessage() for record in caplog.records if "Anonymous telemetry is off" in record.getMessage()]
     assert len(notices) == 1
     assert "https://soju06.github.io/codex-lb/telemetry/" in notices[0]
-    assert "CODEX_LB_TELEMETRY_ENABLED=false" in notices[0]
+    assert "CODEX_LB_TELEMETRY_ENABLED=true" in notices[0]
     assert scheduler._task is None
