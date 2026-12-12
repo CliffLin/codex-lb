@@ -2382,6 +2382,131 @@ def _payload_has_responses_lite_websocket_marker(payload: Mapping[str, JsonValue
     return is_json_mapping(raw_metadata) and _client_metadata_uses_responses_lite(raw_metadata)
 
 
+_RESPONSES_LITE_DEFAULT_FUNCTION_NAMESPACE = "functions"
+_RESPONSES_LITE_FUNCTION_TYPES = ("function", "custom")
+
+
+def _is_deferred_namespace_tool(tool: Mapping[str, JsonValue]) -> bool:
+    members = tool.get("tools")
+    return (
+        isinstance(members, list)
+        and bool(members)
+        and all(is_json_mapping(member) and member.get("defer_loading") is True for member in members)
+    )
+
+
+def _is_lite_client_tool(tool: JsonValue) -> bool:
+    if not is_json_mapping(tool):
+        return True
+    tool_type = tool.get("type")
+    if tool_type == "tool_search":
+        return tool.get("execution") == "client"
+    return tool_type in _RESPONSES_LITE_FUNCTION_TYPES or tool_type == "namespace"
+
+
+def _normalize_responses_lite_tools(payload: dict[str, JsonValue]) -> None:
+    """Keep client tools and encode active namespaces as Codex Lite does.
+
+    A resumed request can mix a non-Lite top-level catalog with Lite history.
+    Codex resolves unqualified calls in `functions`, so flattening other
+    namespaces would misroute calls. Deferred guardian replay declarations
+    must stay at the top level: moving them would activate them.
+    """
+    raw_input = payload.get("input")
+    if isinstance(raw_input, list):
+        filtered_input = None
+        for index, item in enumerate(raw_input):
+            if not is_json_mapping(item) or item.get("type") != "additional_tools":
+                continue
+            tools = item.get("tools")
+            if not isinstance(tools, list):
+                continue
+            client_tools = [tool for tool in tools if _is_lite_client_tool(tool)]
+            if len(client_tools) != len(tools):
+                if filtered_input is None:
+                    filtered_input = list(raw_input)
+                filtered_input[index] = {**item, "tools": client_tools}
+        if filtered_input is not None:
+            payload["input"] = filtered_input
+
+    raw_tools = payload.get("tools")
+    if not isinstance(raw_tools, list) or not raw_tools:
+        return
+    client_tools = [tool for tool in raw_tools if _is_lite_client_tool(tool)]
+    if not client_tools:
+        payload.pop("tools")
+        return
+    if len(client_tools) != len(raw_tools):
+        payload["tools"] = client_tools
+    if any(
+        is_json_mapping(tool) and tool.get("type") == "namespace" and not _is_deferred_namespace_tool(tool)
+        for tool in client_tools
+    ):
+        _move_lite_catalog_to_input(payload, client_tools)
+
+
+def _move_lite_catalog_to_input(payload: dict[str, JsonValue], tools: list[JsonValue]) -> None:
+    """Mirror codex-rs create_tools_json_for_responses_lite, including declaration order."""
+    raw_input = payload.get("input")
+    if isinstance(raw_input, str):
+        input_items: list[JsonValue] = [{"role": "user", "content": raw_input}]
+    elif isinstance(raw_input, list):
+        input_items = list(raw_input)
+    elif raw_input is None:
+        input_items = []
+    else:
+        return
+
+    kept_top_level: list[JsonValue] = []
+    declarations: list[JsonValue] = []
+    function_members: list[JsonValue] = []
+    function_description = ""
+    functions_index: int | None = None
+    for tool in tools:
+        if not is_json_mapping(tool):
+            kept_top_level.append(tool)
+            continue
+        tool_type = tool.get("type")
+        if tool_type == "namespace" and _is_deferred_namespace_tool(tool):
+            kept_top_level.append(tool)
+            continue
+        if tool_type in _RESPONSES_LITE_FUNCTION_TYPES:
+            function_members.append(dict(tool))
+        elif tool_type == "namespace" and tool.get("name") == _RESPONSES_LITE_DEFAULT_FUNCTION_NAMESPACE:
+            description = tool.get("description")
+            if isinstance(description, str) and description.strip():
+                function_description = description
+            members = tool.get("tools")
+            if isinstance(members, list):
+                function_members.extend(members)
+        else:
+            declarations.append(dict(tool))
+            continue
+        if functions_index is None:
+            functions_index = len(declarations)
+    if functions_index is not None and function_members:
+        functions_namespace: dict[str, JsonValue] = {
+            "type": "namespace",
+            "name": _RESPONSES_LITE_DEFAULT_FUNCTION_NAMESPACE,
+            "description": function_description,
+            "tools": function_members,
+        }
+        declarations.insert(functions_index, functions_namespace)
+
+    if declarations:
+        additional_tools: dict[str, JsonValue] = {
+            "type": "additional_tools",
+            "role": "developer",
+            "tools": declarations,
+        }
+        input_items.insert(0, additional_tools)
+        payload["input"] = input_items
+    if kept_top_level:
+        payload["tools"] = kept_top_level
+    else:
+        payload.pop("tools", None)
+
+
 def _finalize_responses_lite_reasoning_context(
     payload: dict[str, JsonValue],
     *,
@@ -2389,6 +2514,7 @@ def _finalize_responses_lite_reasoning_context(
 ) -> None:
     if not responses_lite:
         return
+    _normalize_responses_lite_tools(payload)
     # Lite requires both all-turns reasoning and serialized tool calls.
     # Apply this only after the existing body/trusted-marker classification.
     payload["parallel_tool_calls"] = False
