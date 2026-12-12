@@ -53,7 +53,7 @@ Already merged upstream, so the next rebuild on a newer upstream `main` drops th
 |---|---|---|
 | `ce8ac81f3` | [#2531](https://github.com/Soju06/codex-lb/pull/2531) fix(proxy): normalize parallel_tool_calls for Responses-Lite upstream | Final version of row 18 (adds pre-deploy Lite fingerprint matching). Conflict in `tests/integration/test_responses_lite_parallel_tools.py`: took upstream's file (keeps both tests). |
 | revert of row 12 | [#2747](https://github.com/Soju06/codex-lb/pull/2747) | Closed upstream unmerged; same bug fixed by #2530. |
-| `8bf93b927` | [#2530](https://github.com/Soju06/codex-lb/pull/2530) fix(http-bridge): parse multiline websocket JSON messages | Applied after reverting #2747. Conflicts in `upstream_events.py`, `test_native_websocket_events.py`, `test_http_bridge_cancel_drain.py`: took #2530's side (`parse_websocket_event_payload` replaces `parse_sse_data_json_text`). |
+| `8bf93b927` | [#2530](https://github.com/Soju06/codex-lb/pull/2530) fix(http-bridge): parse multiline websocket JSON messages | Applied after reverting #2747. Conflicts in `upstream_events.py`, `test_native_websocket_events.py`, `test_http_bridge_cancel_drain.py`: took #2530's side (`parse_websocket_event_payload` replaces `parse_sse_data_json_text`). The resolution initially dropped the `bridge_parser_session` fixture; restored in a follow-up test commit. |
 
 ## Fork-local commits (not upstream)
 

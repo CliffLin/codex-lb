@@ -31,6 +31,11 @@ from app.modules.proxy._service.websocket import mixin
 FIXTURES = Path(__file__).resolve().parents[2] / "crates/codex-lb-responses/tests/fixtures/websocket-v1.json"
 
 
+@pytest.fixture
+def bridge_parser_session() -> Any:
+    return SimpleNamespace(pending_lock=anyio.Lock())
+
+
 @pytest.mark.asyncio
 async def test_native_websocket_oversized_integers_preserve_peer_exchanges() -> None:
     binary = os.environ.get("CODEX_LB_NATIVE_EGRESS_TEST_BINARY")
