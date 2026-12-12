@@ -166,3 +166,61 @@ async def test_anchored_lite_retry_matches_predeploy_unresolved_operation_and_bl
     assert [row.operation_id for row in rows] == [legacy_operation_id]
     assert rows[0].request_fingerprint == legacy_fingerprint
     assert rows[0].state == "submitted"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path", ["/v1/responses", "/v1/responses/", "/backend-api/codex/responses"])
+async def test_routes_move_rejected_top_level_tools_for_resumed_lite_history(
+    async_client, promotion_transport, path: str
+) -> None:
+    """A non-Lite client resuming Lite history must not send namespace tools at the top level."""
+    upstreams, raw_calls, _ = promotion_transport
+    schema = {"type": "object", "properties": {}}
+    stale_catalog = {
+        "type": "additional_tools",
+        "role": "developer",
+        "tools": [
+            {
+                "type": "namespace",
+                "name": name,
+                "description": name,
+                "tools": [{"type": "function", "name": f"{name}_tool", "parameters": schema}],
+            }
+            for name in ("functions", "clock", "collaboration")
+        ],
+    }
+    items = [stale_catalog, {"role": "user", "content": "resume"}]
+    clock = {
+        "type": "namespace",
+        "name": "clock",
+        "description": "clock",
+        "tools": [{"type": "function", "name": "now", "parameters": schema}],
+    }
+    exec_command = {"type": "function", "name": "exec_command", "parameters": schema}
+    body = {
+        "model": "gpt-5.4",
+        "instructions": "",
+        "stream": True,
+        "input": items,
+        "tools": [exec_command, clock, {"type": "web_search"}],
+        "prompt_cache_key": "lite-resumed-namespace-tools",
+    }
+
+    events = await _collect_sse_events(async_client, path, json_body=body)
+
+    _assert_created_text_delta_completed(events)
+    assert len(upstreams) == 1 and not raw_calls
+    sent = json.loads(upstreams[0].sent_text[0])
+    assert "tools" not in sent
+    assert sent["input"] == [
+        {
+            "type": "additional_tools",
+            "role": "developer",
+            "tools": [
+                {"type": "namespace", "name": "functions", "description": "", "tools": [exec_command]},
+                clock,
+            ],
+        },
+        *items,
+    ]
+    assert sent["client_metadata"][CODEX_RESPONSES_LITE_WEBSOCKET_METADATA_KEY] == "true"
