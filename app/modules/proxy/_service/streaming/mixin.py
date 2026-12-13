@@ -791,6 +791,7 @@ class _StreamingMixin(_StreamingRetryMixin):
                     settlement.downstream_visible = True
                     if event_type in _facade()._TEXT_DELTA_EVENT_TYPES:
                         settlement.downstream_text_visible = True
+                    _facade().observe_response_account(account.id, event_type)
                     yield first
             if terminal_stream_error is not None:
                 raise terminal_stream_error

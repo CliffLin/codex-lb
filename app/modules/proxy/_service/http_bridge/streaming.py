@@ -301,6 +301,7 @@ from app.modules.proxy.durable_bridge_runtime import http_bridge_owner_process_e
 from app.modules.proxy.helpers import (
     _normalize_error_code,
 )
+from app.modules.proxy.rate_limit_cache import observe_response_account
 from app.modules.proxy.replay_safety import (
     AccountNeutralReplayProjection,
     project_responses_input_for_account_neutral_fresh_replay,
@@ -7041,6 +7042,7 @@ class _HTTPBridgeStreamingMixin:
                     overflow_detach = True
                 # Carry the parsed payload so the API-layer normalizers reuse
                 # it instead of parsing the same block again.
+                observe_response_account(session.account.id, block_event_type)
                 yield sse_block_with_payload(event_block, block_payload)
                 yielded_any = True
         finally:
