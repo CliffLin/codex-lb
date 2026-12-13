@@ -67,8 +67,8 @@ class TelemetryScheduler:
                     consent = await store.resolve()
                     if log_undecided_notice and consent.state == "undecided" and consent.source == "default":
                         logger.info(
-                            "Anonymous telemetry awaits consent; available fields: %s; enable with "
-                            "CODEX_LB_TELEMETRY_ENABLED=true",
+                            "Anonymous telemetry awaits consent (off until enabled); available fields: %s; "
+                            "enable with CODEX_LB_TELEMETRY_ENABLED=true or the dashboard",
                             TELEMETRY_FIELDS_DOCUMENTATION,
                         )
                     if not consent.active:
