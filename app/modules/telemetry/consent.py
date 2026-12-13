@@ -47,6 +47,9 @@ def resolve_consent(telemetry_enabled: bool | None, persisted_state: str) -> Res
     only decides while no decision has been saved (``undecided``), so a headless
     opt-out set before first boot still works and a later dashboard decision is
     never silently overridden by the environment.
+
+    Fork-local (CliffLin/codex-lb ``patched``): telemetry is opt-in. With no
+    dashboard decision and no env setting, nothing is sent.
     """
     if persisted_state not in _VALID_STATES:
         raise ValueError(f"invalid telemetry consent state: {persisted_state}")
