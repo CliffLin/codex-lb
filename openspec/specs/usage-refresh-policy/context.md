@@ -1,5 +1,9 @@
 # Usage Refresh Policy Context
 
+## Mixed Responses windows
+
+The pooled five-hour summary excludes weekly-only accounts. A local Responses stream can identify its serving account at creation or completion, unlike a selector prediction or a replay-safety check. Filter only the outgoing header copy using that observation and the same usage snapshot. If headers must be sent before evidence arrives, retain the pool view. Native WebSocket quota frames already come from the serving socket; never substitute another account's capacity. Continuity and retries are independent of presentation.
+
 ## Purpose
 
 This context explains how codex-lb derives an account's usage and status, and

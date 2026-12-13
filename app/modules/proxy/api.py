@@ -340,6 +340,7 @@ from app.modules.proxy.images_observability import (
     ImageRoute,
     record_images_route_observability,
 )
+from app.modules.proxy.rate_limit_cache import ResponseQuotaEvidence, response_quota
 from app.modules.proxy.request_policy import (
     apply_api_key_enforcement,
     apply_api_key_enforcement_to_chat_payload,
@@ -7083,6 +7084,8 @@ async def _stream_responses(
     responses_cleanup_ready_token = _bind_propagated_responses_service_cleanup_ready(
         responses_service_cleanup_ready_event
     )
+    evidence = ResponseQuotaEvidence()
+    quota_token = response_quota.set(evidence)
     try:
         try:
             stream, startup_error = await _probe_stream_startup_error(
@@ -7104,6 +7107,7 @@ async def _stream_responses(
                 clock=turn_clock,
             )
         finally:
+            response_quota.reset(quota_token)
             _reset_propagated_responses_service_cleanup_ready(responses_cleanup_ready_token)
             _reset_propagated_responses_owner_forward_rejected(responses_owner_forward_rejected_token)
             _reset_propagated_responses_owner_forward_dispatched(responses_owner_forward_dispatched_token)
@@ -7222,7 +7226,7 @@ async def _stream_responses(
             "Cache-Control": "no-cache, no-transform",
             "X-Accel-Buffering": "no",
             **turn_state_headers,
-            **rate_limit_headers,
+            **evidence.present(rate_limit_headers, clock_for(context.service).time()),
             **selector_refusal_headers,
         },
     )
@@ -7389,6 +7393,8 @@ async def _collect_responses(
     responses_cleanup_ready_token = _bind_propagated_responses_service_cleanup_ready(
         responses_service_cleanup_ready_event
     )
+    evidence = ResponseQuotaEvidence()
+    quota_token = response_quota.set(evidence)
     try:
         response_payload = await _collect_responses_payload(
             stream,
@@ -7433,6 +7439,7 @@ async def _collect_responses(
             await reservation_cleanup.release(action="responses collection")
         raise
     finally:
+        response_quota.reset(quota_token)
         _reset_propagated_responses_service_cleanup_ready(responses_cleanup_ready_token)
         _reset_propagated_responses_owner_forward_rejected(responses_owner_forward_rejected_token)
         _reset_propagated_responses_owner_forward_dispatched(responses_owner_forward_dispatched_token)
@@ -7456,7 +7463,7 @@ async def _collect_responses(
             headers={
                 **turn_state_headers,
                 **captured_turn_state_headers,
-                **rate_limit_headers,
+                **evidence.present(rate_limit_headers, clock_for(context.service).time()),
                 **selector_refusal_headers,
             },
         )
