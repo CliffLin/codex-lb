@@ -2,10 +2,44 @@ from __future__ import annotations
 
 import time
 from collections.abc import Awaitable, Callable
+from contextvars import ContextVar
+from dataclasses import dataclass
 
 import anyio
 
 from app.core.usage.refresh_policy import USAGE_REFRESH_INTERVAL_SECONDS
+
+
+class PooledHeaders(dict[str, str]):
+    def __init__(self, headers: dict[str, str], weekly_resets: dict[str, int]) -> None:
+        super().__init__(headers)
+        self.weekly_resets = weekly_resets
+
+
+@dataclass(slots=True)
+class ResponseQuotaEvidence:
+    account_id: str | None = None
+
+    def present(self, headers: dict[str, str]) -> dict[str, str]:
+        if (
+            isinstance(headers, PooledHeaders)
+            and self.account_id is not None
+            and headers.weekly_resets.get(self.account_id, 0) > time.time()
+            and headers.get("x-codex-primary-window-minutes") == "300"
+            and headers.get("x-codex-primary-used-percent") == "100.0"
+            and headers.get("x-codex-secondary-window-minutes") == "10080"
+        ):
+            return {key: value for key, value in headers.items() if not key.startswith("x-codex-primary-")}
+        return headers
+
+
+response_quota: ContextVar[ResponseQuotaEvidence | None] = ContextVar("response_quota", default=None)
+
+
+def observe_response_account(account_id: str, event_type: str | None) -> None:
+    evidence = response_quota.get()
+    if evidence is not None and event_type in ("response.created", "response.completed"):
+        evidence.account_id = account_id
 
 
 class RateLimitHeadersCache:

@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Protocol, cast
 
 from app.core import usage as usage_core
 from app.core.usage.types import UsageWindowRow
-from app.db.models import Account, UsageHistory
+from app.db.models import Account, AccountStatus, UsageHistory
 from app.db.session import detach_session_objects
 from app.modules.accounts.background_repository import BackgroundAccountsRepository
 from app.modules.proxy._load_balancer.types import AccountRoutingObservation
@@ -20,7 +20,7 @@ from app.modules.proxy.helpers import (
     _summarize_window,
     _window_snapshot,
 )
-from app.modules.proxy.rate_limit_cache import get_rate_limit_headers_cache
+from app.modules.proxy.rate_limit_cache import PooledHeaders, get_rate_limit_headers_cache
 from app.modules.proxy.repo_bundle import ProxyRepoFactory, ProxyRepositories
 from app.modules.proxy.types import (
     AdditionalRateLimitData,
@@ -40,6 +40,23 @@ if TYPE_CHECKING:
 class _RateLimitServiceProtocol(Protocol):
     _repo_factory: ProxyRepoFactory
     _load_balancer: LoadBalancer
+
+
+def _weekly_only_resets(
+    accounts: Mapping[str, Account], primary: list[UsageWindowRow], secondary: list[UsageWindowRow], now: int
+) -> dict[str, int]:
+    secondary_by_id = {row.account_id: row for row in secondary}
+    return {
+        row.account_id: row.reset_at
+        for row in primary
+        if accounts[row.account_id].status == AccountStatus.ACTIVE
+        and usage_core.capacity_for_plan(accounts[row.account_id].plan_type, "secondary") is not None
+        and usage_core.should_use_weekly_primary(row, secondary_by_id.get(row.account_id))
+        and row.reset_at is not None
+        and row.reset_at > now
+        and row.used_percent is not None
+        and 0 <= row.used_percent < 100
+    }
 
 
 def _has_available_usage_account(
@@ -137,7 +154,9 @@ class _RateLimitMixin:
                 headers.update(_rate_limit_headers("monthly", monthly_summary))
 
             headers.update(_credits_headers(await self._latest_usage_entries(repos, account_map)))
-        return headers
+            return PooledHeaders(
+                headers, _weekly_only_resets(account_map, primary_rows_raw, secondary_rows_raw, now_epoch)
+            )
 
     async def get_rate_limit_payload(self) -> RateLimitStatusPayloadData:
         proxy = cast(_RateLimitServiceProtocol, self)
@@ -184,6 +203,13 @@ class _RateLimitMixin:
             )
 
             additional_rate_limits = await self._build_additional_rate_limits(repos, account_map, now_epoch)
+            if (
+                primary_window
+                and primary_window.used_percent >= 100
+                and primary_window.limit_window_seconds == 18000
+                and _weekly_only_resets(account_map, primary_rows_raw, secondary_rows_raw, now_epoch)
+            ):
+                primary_window = None
 
             return RateLimitStatusPayloadData(
                 plan_type=_plan_type_for_accounts(selected_accounts),
