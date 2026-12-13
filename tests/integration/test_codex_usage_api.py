@@ -6,9 +6,12 @@ from datetime import timedelta, timezone
 
 import pytest
 
+import app.modules.proxy.service as proxy_module
+from app.core.clients.proxy import ProxyResponseError
 from app.core.clients.rate_limit_reset_credits import RateLimitResetCreditsSnapshot, ResetCreditItem
 from app.core.clients.usage import ConsumeRateLimitResetCreditResponse
 from app.core.crypto import TokenEncryptor
+from app.core.errors import openai_error
 from app.core.usage.models import UsagePayload
 from app.core.utils.time import utcnow
 from app.db.models import Account, AccountStatus, ApiKeyLimit, LimitType, LimitWindow, UsageHistory
@@ -22,6 +25,68 @@ from app.modules.rate_limit_reset_credits.store import get_rate_limit_reset_cred
 from app.modules.usage.repository import AdditionalUsageRepository, UsageRepository
 
 pytestmark = pytest.mark.integration
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("weekly,team_used", [(3.0, 100.0), (100.0, 100.0), (None, 100.0), (3.0, 25.0)])
+async def test_mixed_primary_quota(async_client, app_instance, monkeypatch, weekly, team_used):
+    reset = int(utcnow().replace(tzinfo=timezone.utc).timestamp()) + 3600
+    async with SessionLocal() as session:
+        accounts = AccountsRepository(session)
+        usage = UsageRepository(session)
+        for plan, policy in [("team", "burn_first"), ("promax", "preserve")]:
+            account = _make_account(plan, f"{plan}@example.com", plan_type=plan, chatgpt_account_id=plan)
+            account.routing_policy = policy
+            await accounts.upsert(account)
+        await usage.add_entry("team", team_used, window="primary", window_minutes=300, reset_at=reset)
+        await usage.add_entry("team", 53.56074667, window="secondary", window_minutes=10080, reset_at=reset + 90000)
+        if weekly is not None:
+            await usage.add_entry("promax", weekly, window="primary", window_minutes=10080, reset_at=reset + 90000)
+
+    status = await async_client.get(
+        "/api/codex/usage", headers={"Authorization": "Bearer chatgpt-token", "chatgpt-account-id": "team"}
+    )
+    assert status.status_code == 200
+    limits = status.json()["rate_limit"]
+    service = get_proxy_service_for_app(app_instance)
+    cached = await service.rate_limit_headers()
+    assert float(cached["x-codex-primary-used-percent"]) == team_used
+    assert int(cached["x-codex-primary-reset-at"]) == reset
+    if weekly != 3.0:
+        assert limits["limit_reached"]
+        assert limits["primary_window"]["reset_at"] == reset
+        return
+
+    seen = []
+
+    async def stream(payload, headers, access_token, account_id, **kwargs):
+        seen.append(account_id)
+        if account_id == "team":
+            raise ProxyResponseError(
+                429, openai_error("usage_limit_reached", "usage limit reached"), failure_phase="status"
+            )
+        assert account_id == "promax"
+        yield 'data: {"type":"response.completed","response":{"id":"resp_mixed","output":[]}}\n\n'
+
+    monkeypatch.setattr(proxy_module, "core_stream_responses", stream)
+    response = await async_client.post(
+        "/backend-api/codex/responses",
+        json={"model": "gpt-6.3-astra", "instructions": "hi", "input": [], "stream": True},
+        headers={"session-id": "mock-session", "thread-id": "mock-thread"},
+    )
+    assert response.status_code == 200 and "resp_mixed" in response.text
+    if team_used < 100:
+        assert seen == ["team", "promax"]
+        assert response.text.splitlines().count("event: response.completed") == 1
+        assert "response.failed" not in response.text
+        assert response.headers["x-codex-primary-used-percent"] == "25.0"
+        return
+    assert seen == ["promax"]
+    assert (await service.rate_limit_headers())["x-codex-primary-used-percent"] == "100.0"
+    assert not limits["limit_reached"]
+    assert float(response.headers["x-codex-secondary-used-percent"]) == pytest.approx(9.59488)
+    assert not any(name.startswith("x-codex-primary-") for name in response.headers)
+    assert limits.get("primary_window") is None
 
 
 def _make_account(
