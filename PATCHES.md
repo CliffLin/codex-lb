@@ -2,7 +2,7 @@
 
 `patched` = upstream `Soju06/codex-lb` `main` + the upstream PRs below, if any (one `git merge --no-ff` each, in this order) + the fork-local commits listed at the end. `main` in this fork is kept identical to upstream `main`.
 
-Base: upstream main `8dcf2562b73164029c8f59fd15b13c0aedc0b606` (frozen checkpoint 2026-12-20 16:29Z; built 2026-12-21). Previous `patched` head kept as tag and branch `patched-20261215` (`aca97c87b`, base `211bfb790`); older: `patched-20261214` (`706b85eab`, base `834d27435`), `patched-20261213` (`495495a1e`, base `41b484207`), `patched-20261212` (`d53634f3f`, base `e1edb7612`).
+Base: upstream main `8dcf2562b73164029c8f59fd15b13c0aedc0b606` (frozen checkpoint 2026-12-20 16:29Z; rebuilt 2026-12-23). Previous head: tag `patched-20261221` (`fff0f1e09`, same base). Older: `patched-20261215` (`aca97c87b`, base `211bfb790`), `patched-20261214` (`706b85eab`, base `834d27435`), `patched-20261213` (`495495a1e`, base `41b484207`), `patched-20261212` (`d53634f3f`, base `e1edb7612`).
 
 Rebuild (weekly sync): fast-forward `main` to upstream; reset `patched` to `main`; for each row, `git fetch upstream pull/N/head` and `git merge --no-ff` with message `chore(fork): merge upstream PR #N: <title>` + PR URL (drop rows merged/closed upstream; re-review any PR whose head sha changed); cherry-pick the fork-local commits; update this file.
 
@@ -10,7 +10,9 @@ Never merge upstream PR #2625 (adds an unauthenticated `/backend-api/wham/usage`
 
 ## Upstream PRs
 
-None. As of the 2026-12-21 rebuild `patched` is upstream `main` plus the fork-local commits below.
+None added or dropped on 2026-12-23. The checkpoint has not moved; no new migrations. Plain checkpoint tests still fail for Lite namespaces (8) and pooled quota (4). The default consent gate works, but the undecided log lacks both the explicit off-until-enabled wording and dashboard option. Keep all three patches.
+
+After the checkpoint, not included: #2855 lets verified full history and plaintext tool results follow an account switch; #1528 reserves quota per account and window for direct use; #2863 updates pricing and the Codex version; #2856–2862 update CI, build and package dependencies.
 
 Merged upstream before the 2026-12-20 base (rows dropped 2026-12-21; each merged at the head the fork had merged): #2775 (`bdada0db5`), #2768 (`7de96a0bd`), #2786 (`49ec54b49`), #2764 (`a2d0ac95a`), #2783 (`e7de3408f`).
 
