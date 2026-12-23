@@ -2,7 +2,7 @@
 
 `patched` = upstream `Soju06/codex-lb` `main` + the upstream PRs below, if any (one `git merge --no-ff` each, in this order) + the fork-local commits listed at the end. `main` in this fork is kept identical to upstream `main`.
 
-Base: upstream main `8dcf2562b73164029c8f59fd15b13c0aedc0b606` (frozen checkpoint 2026-12-20 16:29Z; built 2026-12-21). Previous `patched` head kept as tag and branch `patched-20261215` (`aca97c87b`, base `211bfb790`); older: `patched-20261214` (`706b85eab`, base `834d27435`), `patched-20261213` (`495495a1e`, base `41b484207`), `patched-20261212` (`d53634f3f`, base `e1edb7612`).
+Base: upstream main `bd03e26475416197fb51dceb3cdaed555f2220ea` (2026-12-24). Previous head: tag `patched-20261223` (`2e6f6d1f`, base `8dcf2562`).
 
 Rebuild (weekly sync): fast-forward `main` to upstream; reset `patched` to `main`; for each row, `git fetch upstream pull/N/head` and `git merge --no-ff` with message `chore(fork): merge upstream PR #N: <title>` + PR URL (drop rows merged/closed upstream; re-review any PR whose head sha changed); cherry-pick the fork-local commits; update this file.
 
@@ -10,7 +10,11 @@ Never merge upstream PR #2625 (adds an unauthenticated `/backend-api/wham/usage`
 
 ## Upstream PRs
 
-None. As of the 2026-12-21 rebuild `patched` is upstream `main` plus the fork-local commits below.
+Upstream #2867 correlates late bridge replies with their original requests. It also touches the service facade but does not change quota reporting.
+
+No additional PRs. Since `8dcf2562`, #2855 recovers portable history on failover, #1528 reserves account quota by window, and #2817 caps individual keys relative to pool capacity. They share bridge streaming, API or service files with the quota patch but do not correct the serving account's quota report. Plain main still fails the quota and Lite regressions and lacks the explicit off-until-enabled and dashboard notice. Keep all three patches.
+
+Also included: #2852 (opt-in transcript capture, not recovery), #2866 (warm-up request and prompt changes), #2864 (WSS_PROXY docs), #2863 (pricing and client version), #2856–2862 (dependencies). Eight new Alembic revisions: account limits, window overrides, pool share and five merge revisions.
 
 Merged upstream before the 2026-12-20 base (rows dropped 2026-12-21; each merged at the head the fork had merged): #2775 (`bdada0db5`), #2768 (`7de96a0bd`), #2786 (`49ec54b49`), #2764 (`a2d0ac95a`), #2783 (`e7de3408f`).
 
