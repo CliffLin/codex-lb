@@ -2,13 +2,24 @@
 
 `patched` = upstream `Soju06/codex-lb` `main` + the upstream PRs below, if any (one `git merge --no-ff` each, in this order) + the fork-local commits listed at the end. `main` in this fork is kept identical to upstream `main`.
 
-Base: upstream main `bd03e26475416197fb51dceb3cdaed555f2220ea` (2026-12-24). Previous head: tag `patched-20261223` (`2e6f6d1f`, base `8dcf2562`).
+Base: upstream main `42fec2a294d12088ec22a20ed4b8f00ea21e5a06` (2026-12-25 15:46 UTC). Rebuilt 2026-12-28. Previous head: branch and tag `patched-20261224` (`f7e0f1c65`, base `bd03e2647`).
 
 Rebuild (weekly sync): fast-forward `main` to upstream; reset `patched` to `main`; for each row, `git fetch upstream pull/N/head` and `git merge --no-ff` with message `chore(fork): merge upstream PR #N: <title>` + PR URL (drop rows merged/closed upstream; re-review any PR whose head sha changed); cherry-pick the fork-local commits; update this file.
 
 Never merge upstream PR #2625 (adds an unauthenticated `/backend-api/wham/usage` and a `/backend-api/*` GET relay).
 
 ## Upstream PRs
+
+No additional PRs. Four changes since `bd03e2647`:
+
+- #2869 replaces historical inline audio and large inline files (>64 KiB) with notices. If a long turn still exceeds the size limit, it can trim older tool results while keeping the last four items, current user attachments and agent-control results.
+- #2870 lets dashboard operators find, test and import NordVPN HTTPS proxies and optionally create a pool in the same operation.
+- #2871 makes Python secure WebSocket connections use the same system and certifi trust roots as HTTP, avoiding certificate failures when a root is missing from the system store.
+- #2872 returns 503 rather than an empty 200 to native Codex when the bridge retry circuit refuses a request before sending it upstream.
+
+No new Alembic revisions. #2869 touches the Lite client and quota service files but not tool declarations or serving-account quota reporting. With only the fork tests added, plain `42fec2a29` failed eight Lite cases and four quota cases. Keep both fixes and the explicit telemetry notice, which upstream still lacks.
+
+### Earlier rebuilds
 
 Upstream #2867 correlates late bridge replies with their original requests. It also touches the service facade but does not change quota reporting.
 
